@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Etherpad Lite — Cloudflare Edition</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📝</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="container">
+  <!-- ======================= WRITE MODE TOP BAR ======================= -->
+  <div id="writeBar" class="top-bar">
+    <input type="text" id="padName" class="input-pad-name" placeholder="Pad name (e.g. email-draft)" autocomplete="off" spellcheck="false">
+    <div class="expiry-group" title="Pad lifetime after each save">
+      <input type="number" id="expiryDuration" class="input-duration" min="1" max="365" value="1">
+      <select id="expiryUnit" class="select-unit" aria-label="Expiry unit">
+        <option value="minutes">Minutes</option>
+        <option value="hours">Hours</option>
+        <option value="days" selected>Days</option>
+      </select>
+    </div>
+    <button id="saveBtn" class="btn-primary" title="Encrypt & save to the Cloudflare worker (Ctrl+S)">💾 Save</button>
+    <button id="passkeyUnlockBtn" title="Unlock admin credentials with Windows Hello">🔑 Unlock</button>
+    <button id="settingsBtn" title="Settings">⚙️</button>
+  </div>
+
+  <!-- ======================= READ/EDIT MODE TOP BAR ======================= -->
+  <div id="readBar" class="read-mode-bar">
+    <div class="read-title-group">
+      <span id="readTitle" class="read-title">Loading pad…</span>
+      <span id="readExpiry" class="read-expiry"></span>
+    </div>
+    <div class="read-actions">
+      <div id="readExpiryGroup" class="expiry-group hidden" title="Pad lifetime after each save">
+        <input type="number" id="readExpiryDuration" class="input-duration" min="1" max="365" value="1">
+        <select id="readExpiryUnit" class="select-unit" aria-label="Expiry unit">
+          <option value="minutes">Minutes</option>
+          <option value="hours">Hours</option>
+          <option value="days" selected>Days</option>
+        </select>
+      </div>
+      <button id="savePadBtn" class="btn-primary" title="Encrypt & save changes (Ctrl+S)">💾 Save</button>
+      <button id="copyLinkBtn" title="Copy the share link for this pad">🔗 Link</button>
+      <button id="copyBtn" class="btn-copy" title="Copy the pad text">📋 Copy</button>
+      <button id="editToggleBtn" title="Toggle between read-only and edit mode">✏️ Edit</button>
+      <button id="deletePadBtn" class="btn-danger" title="Delete this pad (admin credentials required)">🗑 Delete</button>
+      <button id="newPadBtn" title="Start a fresh pad">＋ New</button>
+      <button id="passkeyUnlockBtn2" title="Unlock admin credentials with Windows Hello">🔑</button>
+      <button id="settingsBtn2" title="Settings">⚙️</button>
+    </div>
+  </div>
+
+  <!-- ======================= FORMATTING TOOLBAR (edit mode) ======================= -->
+  <div id="formatBar" class="format-bar" role="toolbar" aria-label="Text formatting">
+    <div class="format-group">
+      <button type="button" class="fmt-btn" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button type="button" class="fmt-btn" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+      <button type="button" class="fmt-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <button type="button" class="fmt-btn" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+    </div>
+    <span class="fmt-sep"></span>
+    <div class="format-group">
+      <button type="button" class="fmt-btn" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button>
+      <button type="button" class="fmt-btn" data-cmd="insertOrderedList" title="Numbered list">1≡</button>
+      <button type="button" class="fmt-btn" data-cmd="outdent" title="Outdent (Shift+Tab)">⇤</button>
+      <button type="button" class="fmt-btn" data-cmd="indent" title="Indent (Tab)">⇥</button>
+    </div>
+    <span class="fmt-sep"></span>
+    <div class="format-group">
+      <button type="button" class="fmt-btn" data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+      <button type="button" class="fmt-btn" data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
+      <button type="button" class="fmt-btn" data-cmd="removeFormat" title="Clear formatting">⌫</button>
+    </div>
+    <span class="fmt-sep"></span>
+    <div class="format-group">
+      <select id="fontFamily" class="select-font" title="Font" aria-label="Font family">
+        <option value="">Font</option>
+        <option value="monospace">Monospace</option>
+        <option value="Georgia, serif">Serif</option>
+        <option value="'Segoe UI', system-ui, sans-serif">Sans</option>
+      </select>
+      <select id="fontSize" class="select-size" title="Text size" aria-label="Font size">
+        <option value="">Size</option>
+        <option value="2">Small</option>
+        <option value="3">Normal</option>
+        <option value="5">Large</option>
+        <option value="6">Huge</option>
+      </select>
+    </div>
+    <span class="flex-spacer"></span>
+    <label class="autosave-toggle" title="Encrypt & save automatically a few seconds after you stop typing">
+      <input type="checkbox" id="autosaveToggle" checked> Autosave
+    </label>
+  </div>
+
+  <!-- ======================= EDITOR AREA ======================= -->
+  <div class="editor-area">
+    <!-- Rich editor: formatting is applied here; content is sanitized before
+         rendering and before saving (pads are editable by anyone with the link) -->
+    <div id="padEditor" class="pad-editor" contenteditable="true" spellcheck="true"
+         data-placeholder="Write your text here… or open a shared pad link, e.g. #my-pad"></div>
+  </div>
+
+  <!-- ======================= STATUS BAR ======================= -->
+  <div class="status-bar">
+    <span id="statusBar">Ready — content is encrypted in your browser before it reaches the server.</span>
+    <span id="padStats" class="pad-stats"></span>
+  </div>
+</div>
+
+<!-- ======================= SETTINGS MODAL ======================= -->
+<div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-content">
+    <h3 id="settingsTitle">Admin & Passkey Configuration</h3>
+    <p class="modal-hint">
+      The admin token is needed only for <b>deleting pads</b> and listing stored pads.
+      Anyone with a pad link can read and edit it. Credentials are encrypted with a
+      key held by Windows Hello and stored only in this browser.
+    </p>
+    <input type="password" id="adminToken" placeholder="Admin token (choose a strong passphrase)" autocomplete="new-password">
+    <input type="text" id="workerUrl" placeholder="Worker URL (https://etherpad-worker.<you>.workers.dev)" autocomplete="off">
+    <div id="passkeyStatus" class="passkey-status"></div>
+    <button id="registerPasskeyBtn" class="btn-primary">Register Passkey & Save</button>
+    <button id="saveSettingsBtn">Save Plain (No Passkey)</button>
+    <button id="listPadsBtn">List Stored Pads (Admin)</button>
+    <div id="padsList" class="pads-list"></div>
+    <button id="forgetBtn" class="btn-danger">Forget Everything on This Device</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

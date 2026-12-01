@@ -1,0 +1,375 @@
+/* =============================================================================
+   Etherpad Lite — Cloudflare Edition
+   Keeps the original dark, minimalist theme (same palette & card look) and
+   extends it with a formatting toolbar, read-mode bar and responsive rules.
+   ============================================================================= */
+
+:root {
+  --bg-color: #121212;
+  --card-bg: #1e1e1e;
+  --border-color: #333333;
+  --text-main: #e0e0e0;
+  --text-muted: #a0a0a0;
+  --input-bg: #2a2a2a;
+  --button-bg: #3d3d3d;
+  --button-hover: #4f4f4f;
+  --accent: #8a8a8a;
+  --accent-soft: #5a5a5a;
+  --danger: #5c2b2b;
+  --danger-border: #7a3b3b;
+  --danger-hover: #6f3434;
+  --ok: #2b522c;
+  --ok-border: #3e7a40;
+  --ok-hover: #386b3a;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  background-color: var(--bg-color);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 16px;
+}
+
+.container {
+  max-width: 900px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 12px;
+}
+
+/* ------------------------------- Top bars ------------------------------- */
+
+.top-bar, .read-mode-bar {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.read-mode-bar {
+  display: none; /* shown via inline style when a pad is opened */
+  justify-content: space-between;
+}
+
+.read-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.read-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.read-expiry {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.read-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: auto;
+}
+
+.expiry-group {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* -------------------------------- Inputs -------------------------------- */
+
+input, select, button {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  outline: none;
+}
+
+input:focus, select:focus {
+  border-color: var(--accent);
+}
+
+.input-pad-name { flex: 2; min-width: 160px; }
+.input-duration { width: 64px; }
+.select-unit { width: 96px; }
+
+/* -------------------------------- Buttons ------------------------------- */
+
+button {
+  background: var(--button-bg);
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  white-space: nowrap;
+}
+
+button:hover { background: var(--button-hover); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-copy {
+  background: var(--ok);
+  border-color: var(--ok-border);
+}
+.btn-copy:hover { background: var(--ok-hover); }
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger-border);
+}
+.btn-danger:hover { background: var(--danger-hover); }
+
+.btn-primary {
+  background: var(--ok);
+  border-color: var(--ok-border);
+}
+.btn-primary:hover { background: var(--ok-hover); }
+
+/* --------------------------- Formatting toolbar -------------------------- */
+
+.format-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.format-group {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.fmt-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-color);
+  margin: 0 4px;
+}
+
+.fmt-btn {
+  min-width: 32px;
+  height: 30px;
+  padding: 4px 7px;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+}
+
+.fmt-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.select-font { width: 104px; padding: 5px 6px; font-size: 13px; }
+.select-size { width: 78px; padding: 5px 6px; font-size: 13px; }
+
+.flex-spacer { flex: 1; }
+
+.autosave-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.autosave-toggle input {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+/* -------------------------------- Editor -------------------------------- */
+
+.editor-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 200px;
+}
+
+.pad-editor {
+  flex: 1;
+  overflow-y: auto;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-main);
+  padding: 16px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 15px;
+  line-height: 1.6;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.pad-editor:focus { border-color: var(--accent); }
+
+.pad-editor[contenteditable="false"] {
+  cursor: default;
+}
+
+.pad-editor:empty::before,
+.pad-editor[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Basic styles for rich content inside pads */
+.pad-editor ul, .pad-editor ol { padding-left: 28px; margin: 6px 0; }
+.pad-editor a { color: #7ab0e8; }
+
+/* ------------------------------ Status bar ------------------------------ */
+
+.status-bar {
+  font-size: 13px;
+  color: var(--text-muted);
+  min-height: 18px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pad-stats { white-space: nowrap; }
+
+/* -------------------------------- Modal --------------------------------- */
+
+.modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  padding: 16px;
+}
+
+.modal-content {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  padding: 20px;
+  border-radius: 6px;
+  width: 420px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-content h3 { font-size: 16px; }
+
+.modal-hint {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.passkey-status {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  min-height: 16px;
+  line-height: 1.5;
+}
+
+.pads-list {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.pads-list.visible { display: flex; }
+
+.pad-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 10px;
+}
+
+.pad-row .pad-row-id {
+  font-family: Consolas, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.pad-row .pad-row-exp { color: var(--text-muted); white-space: nowrap; font-size: 12px; }
+
+.pad-row button { padding: 4px 8px; font-size: 12px; }
+
+/* ------------------------------- Utilities ------------------------------ */
+
+.hidden { display: none !important; }
+
+/* ------------------------------ Responsive ------------------------------ */
+
+@media (max-width: 640px) {
+  body { padding: 10px; }
+  .container { gap: 10px; }
+
+  .input-pad-name { min-width: 100%; flex-basis: 100%; }
+
+  .expiry-group { flex: 1; }
+  .expiry-group .input-duration { width: 56px; }
+
+  #writeBar, .read-mode-bar { gap: 8px; }
+
+  .read-actions { margin-left: 0; }
+  .read-actions button { flex: 1; min-width: 0; padding: 8px 6px; font-size: 13px; }
+
+  .select-font { width: 92px; }
+  .autosave-toggle { flex-basis: 100%; justify-content: flex-end; }
+
+  .status-bar { flex-direction: column; gap: 2px; }
+}
