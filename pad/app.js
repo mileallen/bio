@@ -133,29 +133,55 @@ function prfKeyFrom(results) {
   return null;
 }
 
-async function evaluatePrf(rawId) {
-  const assertion = await navigator.credentials.get({
-    publicKey: {
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      allowCredentials: [{ type: 'public-key', id: rawId }],
-      userVerification: 'required',
-      // "eval" is the standard spelling; "evalFirst" is the legacy one some
-      // older builds only recognize. Passing both maximizes compatibility.
-      extensions: { prf: { eval: { first: PRF_SALT }, evalFirst: { first: PRF_SALT } } },
-    },
-  });
-  return prfKeyFrom(assertion.getClientExtensionResults());
+async function evaluatePrf(rawId = null) {
+  const publicKey = {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    userVerification: 'required',
+    // "eval" is the standard spelling; "evalFirst" is the legacy one some
+    // older builds only recognize. Passing both maximizes compatibility.
+    extensions: { prf: { eval: { first: PRF_SALT }, evalFirst: { first: PRF_SALT } } },
+  };
+  if (rawId) {
+    publicKey.allowCredentials = [{ type: 'public-key', id: rawId }];
+  }
+
+  const assertion = await navigator.credentials.get({ publicKey });
+  return {
+    key: prfKeyFrom(assertion.getClientExtensionResults()),
+    rawId: new Uint8Array(assertion.rawId),
+  };
 }
 
 async function derivePasskeyKey() {
   const credIdBase64 = localStorage.getItem('passkey_cred_id');
-  if (!credIdBase64) throw new Error('No passkey registered on this device yet. Open ⚙️ Settings to register one.');
-  const rawId = unb64(credIdBase64);
-  const key = await evaluatePrf(rawId);
-  if (key) return { key, weak: false };
+  const knownRawId = credIdBase64 ? unb64(credIdBase64) : null;
+  const { key, rawId } = await evaluatePrf(knownRawId);
+  if (key) return { key, rawId, weak: false };
+
   // Fallback for authenticators without PRF (weaker: derived from public cred id)
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...rawId, ...PRF_SALT])));
-  return { key: digest, weak: true };
+  return { key: digest, rawId, weak: true };
+}
+
+async function syncEncryptedAdminConfigToKv(workerUrl, adminToken, encrypted) {
+  const base = workerUrl.trim().replace(/\/+$/, '');
+  const res = await fetch(`${base}/api/admin-config`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Token': adminToken,
+    },
+    body: JSON.stringify({ encrypted }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Failed to save vault in KV (HTTP ${res.status})`);
+}
+
+async function fetchEncryptedAdminConfigFromKv() {
+  const res = await apiFetch('/api/admin-config');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Failed to load vault from KV (HTTP ${res.status})`);
+  return data.encrypted || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +221,7 @@ const openSettings = () => {
 els.settingsBtn.onclick = openSettings;
 els.settingsBtn2.onclick = openSettings;
 
+
 els.registerPasskeyBtn.onclick = async () => {
   const workerUrl = els.workerUrl.value.trim();
   const adminToken = els.adminToken.value.trim() || getStoredConfig().adminToken;
@@ -222,7 +249,7 @@ els.registerPasskeyBtn.onclick = async () => {
     let key = prfKeyFrom(cred.getClientExtensionResults());
     let weak = false;
     if (!key) {
-      try { key = await evaluatePrf(rawId); } catch { /* PRF eval failed — fall back */ }
+      try { key = (await evaluatePrf(rawId)).key; } catch { /* PRF eval failed — fall back */ }
     }
     if (!key) {
       key = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...rawId, ...PRF_SALT])));
@@ -232,17 +259,16 @@ els.registerPasskeyBtn.onclick = async () => {
     const payload = JSON.stringify({ workerUrl, adminToken });
     const encrypted = await encryptText(payload, b64(key));
     localStorage.setItem('encrypted_admin_config', encrypted);
-    // The worker URL is not a secret (it ships in the public repo for pad
-    // visitors), so keep it in plain storage for reload-without-unlock;
-    // only the admin token lives exclusively in the encrypted vault.
     localStorage.setItem('worker_url', workerUrl);
     localStorage.removeItem('admin_token');
     sessionConfig = { workerUrl, adminToken };
 
+    await syncEncryptedAdminConfigToKv(workerUrl, adminToken, encrypted);
+
     els.modal.style.display = 'none';
     status(weak
-      ? 'Passkey registered (no PRF support — weaker fallback key used) and config encrypted.'
-      : 'Passkey registered and config encrypted with your Windows Hello key.');
+      ? 'Passkey registered (no PRF support — weaker fallback key used) and config encrypted in KV.'
+      : 'Passkey registered and config encrypted in KV with your Windows Hello key.');
   } catch (err) {
     els.passkeyStatus.textContent = `Passkey registration error: ${err.message}`;
   }
@@ -251,28 +277,25 @@ els.registerPasskeyBtn.onclick = async () => {
 const unlockWithPasskey = async () => {
   try {
     status('Touch your biometric sensor / enter your PIN…');
-    const { key, weak } = await derivePasskeyKey();
-    const encrypted = localStorage.getItem('encrypted_admin_config');
-    if (!encrypted) throw new Error('No encrypted config found in localStorage.');
+    let encrypted = localStorage.getItem('encrypted_admin_config');
+    if (!encrypted) {
+      encrypted = await fetchEncryptedAdminConfigFromKv();
+      if (encrypted) localStorage.setItem('encrypted_admin_config', encrypted);
+    }
+    if (!encrypted) throw new Error('No encrypted config found in localStorage or KV.');
+
+    const { key, rawId, weak } = await derivePasskeyKey();
+    if (rawId && !localStorage.getItem('passkey_cred_id')) {
+      localStorage.setItem('passkey_cred_id', b64(rawId));
+    }
+
     sessionConfig = JSON.parse(await decryptText(encrypted, b64(key)));
     status(weak ? 'Unlocked (weak fallback key). Admin config loaded into memory.' : 'Unlocked via passkey — admin config loaded into memory.');
   } catch (err) {
     status(`Unlock failed: ${err.message}`);
   }
 };
-els.passkeyUnlockBtn.onclick = unlockWithPasskey;
-els.passkeyUnlockBtn2.onclick = unlockWithPasskey;
 
-els.saveSettingsBtn.onclick = () => {
-  const workerUrl = els.workerUrl.value.trim();
-  if (!workerUrl) { els.passkeyStatus.textContent = 'Worker URL is required.'; return; }
-  const adminToken = els.adminToken.value.trim() || getStoredConfig().adminToken;
-  localStorage.setItem('worker_url', workerUrl);
-  localStorage.setItem('admin_token', adminToken);
-  sessionConfig = { workerUrl, adminToken };
-  els.modal.style.display = 'none';
-  status('Settings saved (plain, no passkey).');
-};
 
 els.forgetBtn.onclick = () => {
   if (!confirm('Forget the passkey, the encrypted config and all saved settings on this device? The pads on the server are NOT deleted.')) return;
