@@ -296,6 +296,8 @@ const unlockWithPasskey = async () => {
   }
 };
 
+els.passkeyUnlockBtn.onclick = unlockWithPasskey;
+els.passkeyUnlockBtn2.onclick = unlockWithPasskey;
 
 els.forgetBtn.onclick = () => {
   if (!confirm('Forget the passkey, the encrypted config and all saved settings on this device? The pads on the server are NOT deleted.')) return;
