@@ -28,24 +28,10 @@ const MAX_TTL_SECONDS = 365 * 86400;
 // Element references
 // ---------------------------------------------------------------------------
 
-const $ = (id) => document.getElementById(id);
-const els = {
-  writeBar: $('writeBar'), readBar: $('readBar'), formatBar: $('formatBar'),
-  padName: $('padName'), expiryDuration: $('expiryDuration'), expiryUnit: $('expiryUnit'),
-  saveBtn: $('saveBtn'),
-  passkeyUnlockBtn: $('passkeyUnlockBtn'), passkeyUnlockBtn2: $('passkeyUnlockBtn2'),
-  settingsBtn: $('settingsBtn'), settingsBtn2: $('settingsBtn2'),
-  readTitle: $('readTitle'), readExpiry: $('readExpiry'),
-  readExpiryGroup: $('readExpiryGroup'), readExpiryDuration: $('readExpiryDuration'), readExpiryUnit: $('readExpiryUnit'),
-  savePadBtn: $('savePadBtn'), copyLinkBtn: $('copyLinkBtn'), copyBtn: $('copyBtn'),
-  editToggleBtn: $('editToggleBtn'), deletePadBtn: $('deletePadBtn'), newPadBtn: $('newPadBtn'),
-  editor: $('padEditor'), statusBar: $('statusBar'), padStats: $('padStats'),
-  autosaveToggle: $('autosaveToggle'), fontFamily: $('fontFamily'), fontSize: $('fontSize'),
-  modal: $('settingsModal'), adminToken: $('adminToken'), workerUrl: $('workerUrl'),
-  registerPasskeyBtn: $('registerPasskeyBtn'), saveSettingsBtn: $('saveSettingsBtn'),
-  forgetBtn: $('forgetBtn'), listPadsBtn: $('listPadsBtn'), padsList: $('padsList'),
-  passkeyStatus: $('passkeyStatus'),
-};
+const els = {};
+document.querySelectorAll('[id]').forEach((e) => { els[e.id] = e; });
+els.editor = els.padEditor;   // the two ids that differ from their els names
+els.modal = els.settingsModal;
 
 // ---------------------------------------------------------------------------
 // State
@@ -64,8 +50,15 @@ let sessionConfig = null;    // { workerUrl, adminToken } in memory after unlock
 // ---------------------------------------------------------------------------
 
 function status(msg, { transient = false } = {}) {
-  els.statusBar.textContent = msg;
-  if (transient) setTimeout(() => { if (els.statusBar.textContent === msg) els.statusBar.textContent = 'Ready'; }, 2500);
+  if (transient) toast(msg); else els.statusBar.textContent = msg;
+}
+
+let toastTimer = null;
+function toast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2200);
 }
 
 function updateStats() {
@@ -78,11 +71,103 @@ function updateStats() {
 }
 
 // ---------------------------------------------------------------------------
+// Theme: follows the system until toggled (not persisted, by design)
+// ---------------------------------------------------------------------------
+
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+let themeManual = false;
+const setTheme = (t) => { document.documentElement.dataset.theme = t; };
+darkMq.addEventListener('change', (e) => { if (!themeManual) setTheme(e.matches ? 'dark' : 'light'); });
+els.themeBtn.onclick = els.themeBtn2.onclick = () => {
+  themeManual = true;
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+};
+
+// In-app confirmation (replaces window.confirm)
+function ask(message) {
+  return new Promise((resolve) => {
+    els.dlgMsg.textContent = message;
+    els.dlgOk.onclick = () => { els.confirmDlg.close(); resolve(true); };
+    els.dlgCancel.onclick = () => { els.confirmDlg.close(); resolve(false); };
+    els.confirmDlg.oncancel = () => resolve(false); // Esc
+    els.confirmDlg.showModal();
+  });
+}
+
+// "2d 3h" / "5h 12m" / "9m" — shared by the pad bar and the stored-pads list
+function formatLeft(ms) {
+  const mins = Math.max(0, Math.floor(ms / 60000)); const h = Math.floor(mins / 60); const d = Math.floor(h / 24);
+  return d > 0 ? `${d}d ${h % 24}h` : h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
+}
+
+// ---------------------------------------------------------------------------
+// Admin state — "unlocked" means the server has accepted the token
+// (GET /api/admin/verify), not merely that a token is held in memory.
+// ---------------------------------------------------------------------------
+
+let isAdmin = false;
+let unlockedVia = '';
+
+async function verifyAdmin(cfg) {
+  if (!cfg || !cfg.workerUrl || !cfg.adminToken) return false;
+  try {
+    const res = await fetch(`${cfg.workerUrl.trim().replace(/\/+$/, '')}/api/admin/verify`, { headers: { 'X-Admin-Token': cfg.adminToken } });
+    return res.ok;
+  } catch { return false; }
+}
+
+async function refreshAdmin() {
+  isAdmin = await verifyAdmin(sessionConfig);
+  if (!isAdmin) sessionConfig = null;
+  renderAdminUi();
+  return isAdmin;
+}
+
+function lockAdmin() {
+  sessionConfig = null; isAdmin = false; renderAdminUi();
+  status('Admin locked.', { transient: true });
+}
+
+function renderAdminUi() {
+  document.body.dataset.admin = isAdmin ? 'true' : 'false';
+  document.querySelectorAll('.gear-dot').forEach((d) => d.classList.toggle('on', isAdmin));
+  els.adminDot.classList.toggle('on', isAdmin);
+  els.adminTitle.textContent = isAdmin ? 'Admin unlocked' : 'Admin locked';
+  const hasStored = ['passkey_cred_id', 'encrypted_admin_config', 'admin_token'].some((k) => localStorage.getItem(k));
+  els.adminSub.textContent = isAdmin ? `Unlocked via ${unlockedVia} · held in memory only`
+    : hasStored ? 'Credentials are stored on this device — unlock to use them' : 'No credentials stored on this device';
+  const tip = isAdmin ? 'Lock admin' : 'Unlock admin';
+  els.adminToggleBtn.dataset.tip = tip; els.adminToggleBtn.setAttribute('aria-label', tip);
+  els.forgetRow.hidden = !hasStored;
+  if (!isAdmin) { els.padsSection.hidden = true; els.padsList.replaceChildren(); }
+}
+
+async function checkHealth(base) {
+  const url = (base || '').trim().replace(/\/+$/, '');
+  els.healthDot.className = 'dot'; els.healthText.textContent = url ? 'Checking…' : 'No URL set';
+  if (!url) return;
+  try {
+    const res = await fetch(`${url}/api/health`);
+    els.healthDot.className = `dot ${res.ok ? 'ok' : 'bad'}`;
+    els.healthText.textContent = res.ok ? 'Reachable' : `HTTP ${res.status}`;
+  } catch { els.healthDot.className = 'dot bad'; els.healthText.textContent = 'Unreachable'; }
+}
+
+els.lockBtn.onclick = els.lockBtn2.onclick = lockAdmin;
+els.adminToggleBtn.onclick = () => (isAdmin ? lockAdmin() : unlockWithPasskey());
+els.closeSettingsBtn.onclick = () => closeSettings();
+els.workerUrl.addEventListener('change', () => checkHealth(els.workerUrl.value));
+
+// ---------------------------------------------------------------------------
 // Crypto (unchanged from the original Gist version)
 // ---------------------------------------------------------------------------
 
+// One canonical form of a pad name, used for BOTH the server id and the
+// encryption key, so "Foo" and "foo" are always the same pad.
+function normalizeName(name) { return name.trim().toLowerCase(); }
+
 async function hashName(name) {
-  const msgUint8 = new TextEncoder().encode(name.trim().toLowerCase());
+  const msgUint8 = new TextEncoder().encode(normalizeName(name));
   const hashBuffer = await crypto.subtle.digest('SHA-256', msgUint8);
   return Array.from(new Uint8Array(hashBuffer)).map((b) => b.toString(16).padStart(2, '0')).join('').substring(0, 24);
 }
@@ -99,11 +184,11 @@ async function encryptText(plainText, keyString) {
   const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(plainText));
   const combined = new Uint8Array(salt.length + iv.length + encrypted.byteLength);
   combined.set(salt, 0); combined.set(iv, salt.length); combined.set(new Uint8Array(encrypted), salt.length + iv.length);
-  return btoa(String.fromCharCode(...combined));
+  return b64(combined);
 }
 
 async function decryptText(cipherBase64, keyString) {
-  const combined = new Uint8Array(atob(cipherBase64).split('').map((c) => c.charCodeAt(0)));
+  const combined = unb64(cipherBase64);
   const salt = combined.slice(0, 16); const iv = combined.slice(16, 28); const data = combined.slice(28);
   const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(keyString), { name: 'PBKDF2' }, false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey(
@@ -124,7 +209,12 @@ async function decryptText(cipherBase64, keyString) {
 // support at all, we fall back to SHA-256(credId || salt) and say so.
 // ---------------------------------------------------------------------------
 
-function b64(bytes) { return btoa(String.fromCharCode(...bytes)); }
+function b64(bytes) {
+  // Chunked: String.fromCharCode(...bytes) overflows the call stack on large pads.
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 function unb64(s) { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
 
 function prfKeyFrom(results) {
@@ -201,22 +291,21 @@ function getWorkerUrl() {
 }
 
 function getAdminToken() {
-  if (sessionConfig && sessionConfig.adminToken) return sessionConfig.adminToken;
-  return getStoredConfig().adminToken || null;
+  return (sessionConfig && sessionConfig.adminToken) || null;
 }
 
+const closeSettings = () => els.modal.classList.remove('open');
 const openSettings = () => {
   const c = getStoredConfig();
   els.workerUrl.value = c.workerUrl;
-  // Never display a stored token; keep the field blank unless a plain config exists.
+  // Never display a stored token; keep the field blank.
   els.adminToken.value = '';
-  els.adminToken.placeholder = c.adminToken ? 'Admin token (saved — leave blank to keep)' : 'Admin token (choose a strong passphrase)';
-  els.passkeyStatus.textContent = localStorage.getItem('encrypted_admin_config')
-    ? 'A passkey-protected config is stored on this device. Use 🔑 Unlock (top bar) to load it.'
-    : 'No passkey-protected config stored yet.';
-  els.padsList.classList.remove('visible');
-  els.padsList.innerHTML = '';
-  els.modal.style.display = 'flex';
+  els.adminToken.placeholder = c.adminToken ? 'Admin token (saved — leave blank to keep)' : 'Admin token';
+  els.passkeyStatus.textContent = '';
+  renderAdminUi();
+  els.modal.classList.add('open');
+  checkHealth(c.workerUrl);
+  if (isAdmin) loadPadsList();
 };
 els.settingsBtn.onclick = openSettings;
 els.settingsBtn2.onclick = openSettings;
@@ -264,8 +353,10 @@ els.registerPasskeyBtn.onclick = async () => {
     sessionConfig = { workerUrl, adminToken };
 
     await syncEncryptedAdminConfigToKv(workerUrl, adminToken, encrypted);
+    unlockedVia = 'passkey';
+    await refreshAdmin();
 
-    els.modal.style.display = 'none';
+    closeSettings();
     status(weak
       ? 'Passkey registered (no PRF support — weaker fallback key used) and config encrypted in KV.'
       : 'Passkey registered and config encrypted in KV with your Windows Hello key.');
@@ -276,6 +367,13 @@ els.registerPasskeyBtn.onclick = async () => {
 
 const unlockWithPasskey = async () => {
   try {
+    const saved = getStoredConfig();
+    if (!localStorage.getItem('encrypted_admin_config') && saved.adminToken) {
+      // Plain (no-passkey) config: nothing to decrypt, just verify it.
+      sessionConfig = saved; unlockedVia = 'saved token';
+      status(await refreshAdmin() ? 'Admin unlocked.' : 'The saved admin token was not accepted by the server.');
+      return;
+    }
     status('Touch your biometric sensor / enter your PIN…');
     let encrypted = localStorage.getItem('encrypted_admin_config');
     if (!encrypted) {
@@ -290,7 +388,8 @@ const unlockWithPasskey = async () => {
     }
 
     sessionConfig = JSON.parse(await decryptText(encrypted, b64(key)));
-    status(weak ? 'Unlocked (weak fallback key). Admin config loaded into memory.' : 'Unlocked via passkey — admin config loaded into memory.');
+    unlockedVia = weak ? 'passkey (weak fallback key)' : 'passkey';
+    status(await refreshAdmin() ? 'Admin unlocked.' : 'Decrypted, but the server did not accept the admin token.');
   } catch (err) {
     status(`Unlock failed: ${err.message}`);
   }
@@ -299,60 +398,61 @@ const unlockWithPasskey = async () => {
 els.passkeyUnlockBtn.onclick = unlockWithPasskey;
 els.passkeyUnlockBtn2.onclick = unlockWithPasskey;
 
-els.forgetBtn.onclick = () => {
-  if (!confirm('Forget the passkey, the encrypted config and all saved settings on this device? The pads on the server are NOT deleted.')) return;
+els.saveSettingsBtn.onclick = async () => {
+  const workerUrl = els.workerUrl.value.trim();
+  if (!workerUrl) { els.passkeyStatus.textContent = 'Worker URL is required.'; return; }
+  const adminToken = els.adminToken.value.trim() || getStoredConfig().adminToken;
+  localStorage.setItem('worker_url', workerUrl);
+  localStorage.setItem('admin_token', adminToken);
+  sessionConfig = { workerUrl, adminToken }; unlockedVia = 'saved token';
+  closeSettings();
+  status(await refreshAdmin() ? 'Settings saved — admin unlocked.' : 'Settings saved, but the server did not accept the admin token.');
+};
+
+els.forgetBtn.onclick = async () => {
+  if (!(await ask('Forget the passkey, the encrypted config and all saved settings on this device? The pads on the server are NOT deleted.'))) return;
   ['passkey_cred_id', 'encrypted_admin_config', 'worker_url', 'admin_token'].forEach((k) => localStorage.removeItem(k));
-  sessionConfig = null;
-  els.modal.style.display = 'none';
+  sessionConfig = null; isAdmin = false; renderAdminUi();
+  closeSettings();
   status('All local credentials and settings forgotten.');
 };
 
-// Admin: list stored pads, with per-pad delete buttons
-els.listPadsBtn.onclick = async () => {
-  const token = els.adminToken.value.trim() || getAdminToken();
-  const base = els.workerUrl.value.trim() || getWorkerUrl();
-  if (!token || !base) { els.passkeyStatus.textContent = 'Worker URL and admin token are required.'; return; }
-  els.passkeyStatus.textContent = 'Listing pads…';
+const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+async function loadPadsList() {
+  els.padsSection.hidden = false;
   try {
-    const res = await fetch(`${base.replace(/\/+$/, '')}/api/pads`, { headers: { 'X-Admin-Token': token } });
+    const res = await apiFetch('/api/pads', { headers: { 'X-Admin-Token': getAdminToken() } });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || res.statusText);
-    renderPadsList(data.pads || [], base, token);
-    els.passkeyStatus.textContent = `${(data.pads || []).length} pad(s) stored.`;
+    renderPadsList(data.pads || []);
   } catch (err) {
-    els.passkeyStatus.textContent = `List failed: ${err.message}`;
+    els.padsSection.hidden = true;
+    els.passkeyStatus.textContent = `Couldn't list pads: ${err.message}`;
   }
-};
+}
 
-function renderPadsList(pads, base, token) {
-  els.padsList.innerHTML = '';
-  els.padsList.classList.add('visible');
-  if (!pads.length) {
+function renderPadsList(pads) {
+  els.padsCount.textContent = pads.length;
+  els.padsList.replaceChildren();
+  pads.sort((x, y) => (x.exp || 0) - (y.exp || 0)).forEach((p) => {
     const row = document.createElement('div');
     row.className = 'pad-row';
-    row.textContent = 'No pads stored.';
-    els.padsList.appendChild(row);
-    return;
-  }
-  pads.sort((a, b) => (a.exp || 0) - (b.exp || 0)).forEach((p) => {
-    const row = document.createElement('div');
-    row.className = 'pad-row';
-    const id = document.createElement('span');
-    id.className = 'pad-row-id';
-    id.textContent = p.id;
-    const exp = document.createElement('span');
-    exp.className = 'pad-row-exp';
-    exp.textContent = p.expired ? 'expired' : p.exp ? new Date(p.exp).toLocaleString() : 'no expiry';
-    if (p.expired) exp.style.color = '#e07a5a';
+    const short = `${p.id.slice(0, 6)}…${p.id.slice(-4)}`;
+    row.innerHTML = `<span class="pad-row-id" title="${p.id}">${short}</span><span class="mu">${p.exp ? `expires in ${formatLeft(p.exp - Date.now())}` : 'no expiry'}</span>`;
     const del = document.createElement('button');
-    del.textContent = 'Delete';
+    del.className = 'btn s d'; del.dataset.tip = 'Delete pad'; del.setAttribute('aria-label', 'Delete pad'); del.innerHTML = icon('trash');
     del.onclick = async () => {
-      if (!confirm(`Delete pad ${p.id}? This cannot be undone.`)) return;
-      const res = await fetch(`${base}/api/pad/${p.id}`, { method: 'DELETE', headers: { 'X-Admin-Token': token } });
-      if (res.ok) { row.remove(); status(`Pad ${p.id} deleted.`); } else { status(`Delete failed: ${(await res.json()).error || res.statusText}`); }
+      if (!(await ask(`Delete pad ${short}? This cannot be undone.`))) return;
+      try {
+        const res = await apiFetch(`/api/pad/${p.id}`, { method: 'DELETE', headers: { 'X-Admin-Token': getAdminToken() } });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+        row.remove(); els.padsCount.textContent = els.padsList.children.length;
+        status(`Pad ${short} deleted.`, { transient: true });
+      } catch (err) { status(`Delete failed: ${err.message}`); }
     };
-    row.append(id, exp, del);
-    els.padsList.appendChild(row);
+    row.append(del);
+    els.padsList.append(row);
   });
 }
 
@@ -362,7 +462,7 @@ function renderPadsList(pads, base, token) {
 
 async function apiFetch(path, opts = {}) {
   const base = getWorkerUrl();
-  if (!base) throw new Error('Worker URL not configured — open ⚙️ Settings (or 🔑 Unlock) and set it.');
+  if (!base) throw new Error('Worker URL not configured — open Settings and set it.');
   const res = await fetch(`${base}${path}`, opts);
   return res;
 }
@@ -426,6 +526,7 @@ function cleanAttributes(el) {
 // ---------------------------------------------------------------------------
 
 function enterWriteMode() {
+  clearTimeout(autosaveTimer);   // a pending autosave must not fire for a different pad
   currentPadName = null;
   expiryAt = null;
   dirty = false;
@@ -440,6 +541,7 @@ function enterWriteMode() {
 }
 
 function enterPadMode(name) {
+  clearTimeout(autosaveTimer);   // a pending autosave must not fire for a different pad
   currentPadName = name;
   els.writeBar.classList.add('hidden');
   els.readBar.style.display = 'flex';
@@ -450,8 +552,10 @@ function enterPadMode(name) {
 function setEditable(editable) {
   els.editor.contentEditable = editable ? 'true' : 'false';
   els.formatBar.style.display = editable ? 'flex' : 'none';
-  els.editToggleBtn.textContent = editable ? '👁 Read' : '✏️ Edit';
-  els.editToggleBtn.title = editable ? 'Switch to read-only view' : 'Switch to edit mode';
+  const tip = editable ? 'Switch to read-only view' : 'Switch to edit mode';
+  els.editToggleBtn.dataset.editing = editable;
+  els.editToggleBtn.dataset.tip = tip;
+  els.editToggleBtn.setAttribute('aria-label', tip);
   els.savePadBtn.disabled = !editable;
   els.readExpiryGroup.classList.toggle('hidden', !editable);
 }
@@ -472,11 +576,12 @@ function markClean() {
 }
 
 async function savePad({ name, ttl }) {
-  const html = sanitizeHtml(els.editor.innerHTML);
+  const snapshot = els.editor.innerHTML;
+  const html = sanitizeHtml(snapshot);
   if (!els.editor.innerText.trim()) throw new Error('The pad is empty.');
 
   const id = await hashName(name);
-  const cipher = await encryptText(html, name);
+  const cipher = await encryptText(html, normalizeName(name));
   const res = await apiFetch(`/api/pad/${id}?ttl=${ttl}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'text/plain' },
@@ -485,12 +590,23 @@ async function savePad({ name, ttl }) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Save failed (HTTP ${res.status})`);
 
-  // Re-render the sanitized version so the editor shows exactly what was saved.
-  const sel = saveSelection();
-  els.editor.innerHTML = html;
-  restoreSelection(sel);
   expiryAt = data.expiresAt;
-  markClean();
+  if (els.editor.innerHTML === snapshot) {
+    // Nothing typed during the save: show exactly what was saved (only touches
+    // the DOM if sanitising actually changed something).
+    if (html !== snapshot) {
+      const sel = saveSelection();
+      els.editor.innerHTML = html;
+      restoreSelection(sel);
+    }
+    markClean();
+  } else {
+    // The user kept typing while the save was in flight: never overwrite that
+    // text. Record what was saved, stay dirty, and let autosave catch up.
+    lastSavedHtml = snapshot;
+    dirty = true;
+    scheduleAutosave();
+  }
   updateStats();
   updateExpiryLabel();
   return data;
@@ -518,6 +634,17 @@ els.saveBtn.onclick = async () => {
   if (!name) { status('Please give the pad a name first.'); els.padName.focus(); return; }
   const ttl = ttlSecondsFrom(els.expiryDuration, els.expiryUnit);
   try {
+    status('Checking the name…');
+    const check = await apiFetch(`/api/pad/${await hashName(name)}`);
+    if (check.ok) {
+      status(`A pad named "${name}" already exists.`);
+      if (await ask(`A pad named "${name}" already exists.\n\nOpen it instead? (Text typed here will not be saved.)`)) {
+        window.location.hash = encodeURIComponent(name);
+      }
+      return;
+    }
+    if (check.status !== 404) throw new Error(`Could not check the name (HTTP ${check.status})`);
+
     status('Encrypting and saving pad…');
     await savePad({ name, ttl });
     enterPadMode(name); // keeps the editor content; switches the top bar
@@ -557,7 +684,7 @@ async function loadPad(name) {
       els.editor.setAttribute('data-placeholder', 'This pad does not exist (yet). Type below and press Save to create it.');
       els.editor.innerHTML = '';
       markClean();
-      status('Pad not found or expired — type content and press 💾 Save to create it.');
+      status('Pad not found or expired — type content and press Save to create it.');
       return;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -565,7 +692,7 @@ async function loadPad(name) {
     expiryAt = parseInt(res.headers.get('X-Pad-Expiry') || '', 10) || null;
     const cipher = await res.text();
     status('Decrypting…');
-    const html = sanitizeHtml(await decryptText(cipher, name));
+    const html = sanitizeHtml(await decryptText(cipher, normalizeName(name)));
     els.editor.innerHTML = html;
     els.editor.setAttribute('data-placeholder', 'This pad is empty — start typing.');
     markClean();
@@ -574,9 +701,16 @@ async function loadPad(name) {
     updateExpiryLabel();
     status('Pad loaded and decrypted ✓');
   } catch (err) {
-    setEditable(true); // let the user retry/save even though loading failed
-    els.editor.setAttribute('data-placeholder', err.message);
-    status(`Error: ${err.message}`);
+    // Stay read-only: Save must never be able to overwrite a pad we failed to read.
+    const msg = err.name === 'OperationError'
+      ? "Couldn't decrypt this pad. It may have been saved by an older version that treated upper/lower-case names differently."
+      : err.message;
+    setEditable(false);
+    els.editor.innerHTML = '';
+    markClean();
+    updateStats();
+    els.editor.setAttribute('data-placeholder', msg);
+    status(`Error: ${msg}`);
   }
 }
 
@@ -584,10 +718,10 @@ els.deletePadBtn.onclick = async () => {
   if (!currentPadName) return;
   const token = getAdminToken();
   if (!token) {
-    status('Admin credentials required to delete — click 🔑 Unlock or open ⚙️ Settings.');
+    status('Admin credentials required to delete — unlock admin first.');
     return;
   }
-  if (!confirm(`Delete the pad "${currentPadName}" from the server? This cannot be undone.`)) return;
+  if (!(await ask(`Delete the pad "${currentPadName}" from the server? This cannot be undone.`))) return;
   try {
     const id = await hashName(currentPadName);
     const res = await apiFetch(`/api/pad/${id}`, {
@@ -610,6 +744,7 @@ els.deletePadBtn.onclick = async () => {
 
 function updateExpiryLabel() {
   clearInterval(expiryTimer);
+  document.body.dataset.exists = expiryAt ? 'true' : 'false'; // Delete only shows for pads that exist
   if (!expiryAt) { els.readExpiry.textContent = ''; return; }
   const render = () => {
     const msLeft = expiryAt - Date.now();
@@ -621,8 +756,7 @@ function updateExpiryLabel() {
     }
     els.readExpiry.style.color = '';
     const mins = Math.floor(msLeft / 60000);
-    const h = Math.floor(mins / 60); const m = mins % 60; const d = Math.floor(h / 24);
-    let txt = d > 0 ? `${d}d ${h % 24}h left` : h > 0 ? `${h}h ${m}m left` : `${m}m left`;
+    let txt = `${formatLeft(msLeft)} left`;
     if (mins < 60) txt += ' — press Save to extend';
     els.readExpiry.textContent = txt;
   };
@@ -739,8 +873,8 @@ els.copyLinkBtn.onclick = () => {
   status('Share link copied.', { transient: true });
 };
 
-els.newPadBtn.onclick = () => {
-  if (dirty && !confirm('You have unsaved changes. Start a new pad anyway?')) return;
+els.newPadBtn.onclick = async () => {
+  if (dirty && !(await ask('You have unsaved changes. Start a new pad anyway?'))) return;
   window.location.hash = '';
   enterWriteMode();
   status('New pad.');
@@ -748,7 +882,7 @@ els.newPadBtn.onclick = () => {
 
 // Close the settings modal when clicking outside the content box
 window.addEventListener('click', (event) => {
-  if (event.target === els.modal) els.modal.style.display = 'none';
+  if (event.target === els.modal) closeSettings();
 });
 
 // ---------------------------------------------------------------------------
@@ -764,5 +898,10 @@ function routeFromHash() {
 window.addEventListener('hashchange', routeFromHash);
 
 // Init
+renderAdminUi();
+(async () => {
+  const c = getStoredConfig();
+  if (c.adminToken && c.workerUrl) { sessionConfig = c; unlockedVia = 'saved token'; await refreshAdmin(); }
+})();
 updateStats();
 routeFromHash();

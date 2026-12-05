@@ -31,6 +31,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Token',
+  'Access-Control-Expose-Headers': 'X-Pad-Expiry', // lets the browser read the expiry header cross-origin
   'Access-Control-Max-Age': '86400',
 };
 
@@ -56,6 +57,9 @@ export default {
       }
       if (parts[1] === 'pads' && request.method === 'GET') {
         return await listPads(request, env);
+      }
+      if (parts[1] === 'admin' && parts[2] === 'verify' && request.method === 'GET') {
+        return (await requireAdmin(request, env)) || json({ ok: true, admin: true });
       }
       if (parts[1] === 'admin-config') {
         if (request.method === 'GET') return await getAdminConfig(env);

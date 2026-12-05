@@ -1,135 +1,350 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Etherpad Lite — Cloudflare Edition</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📝</text></svg>">
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-
-<div class="container">
-  <!-- ======================= WRITE MODE TOP BAR ======================= -->
-  <div id="writeBar" class="top-bar">
-    <input type="text" id="padName" class="input-pad-name" placeholder="Pad name (e.g. email-draft)" autocomplete="off" spellcheck="false">
-    <div class="expiry-group" title="Pad lifetime after each save">
-      <input type="number" id="expiryDuration" class="input-duration" min="1" max="365" value="1">
-      <select id="expiryUnit" class="select-unit" aria-label="Expiry unit">
-        <option value="minutes">Minutes</option>
-        <option value="hours">Hours</option>
-        <option value="days" selected>Days</option>
-      </select>
-    </div>
-    <button id="saveBtn" class="btn-primary" title="Encrypt & save to the Cloudflare worker (Ctrl+S)">💾 Save</button>
-    <button id="passkeyUnlockBtn" title="Unlock admin credentials with Windows Hello">🔑 Unlock</button>
-    <button id="settingsBtn" title="Settings">⚙️</button>
-  </div>
-
-  <!-- ======================= READ/EDIT MODE TOP BAR ======================= -->
-  <div id="readBar" class="read-mode-bar">
-    <div class="read-title-group">
-      <span id="readTitle" class="read-title">Loading pad…</span>
-      <span id="readExpiry" class="read-expiry"></span>
-    </div>
-    <div class="read-actions">
-      <div id="readExpiryGroup" class="expiry-group hidden" title="Pad lifetime after each save">
-        <input type="number" id="readExpiryDuration" class="input-duration" min="1" max="365" value="1">
-        <select id="readExpiryUnit" class="select-unit" aria-label="Expiry unit">
-          <option value="minutes">Minutes</option>
-          <option value="hours">Hours</option>
-          <option value="days" selected>Days</option>
-        </select>
-      </div>
-      <button id="savePadBtn" class="btn-primary" title="Encrypt & save changes (Ctrl+S)">💾 Save</button>
-      <button id="copyLinkBtn" title="Copy the share link for this pad">🔗 Link</button>
-      <button id="copyBtn" class="btn-copy" title="Copy the pad text">📋 Copy</button>
-      <button id="editToggleBtn" title="Toggle between read-only and edit mode">✏️ Edit</button>
-      <button id="deletePadBtn" class="btn-danger" title="Delete this pad (admin credentials required)">🗑 Delete</button>
-      <button id="newPadBtn" title="Start a fresh pad">＋ New</button>
-      <button id="passkeyUnlockBtn2" title="Unlock admin credentials with Windows Hello">🔑</button>
-      <button id="settingsBtn2" title="Settings">⚙️</button>
-    </div>
-  </div>
-
-  <!-- ======================= FORMATTING TOOLBAR (edit mode) ======================= -->
-  <div id="formatBar" class="format-bar" role="toolbar" aria-label="Text formatting">
-    <div class="format-group">
-      <button type="button" class="fmt-btn" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
-      <button type="button" class="fmt-btn" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
-      <button type="button" class="fmt-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
-      <button type="button" class="fmt-btn" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
-    </div>
-    <span class="fmt-sep"></span>
-    <div class="format-group">
-      <button type="button" class="fmt-btn" data-cmd="insertUnorderedList" title="Bulleted list">•≡</button>
-      <button type="button" class="fmt-btn" data-cmd="insertOrderedList" title="Numbered list">1≡</button>
-      <button type="button" class="fmt-btn" data-cmd="outdent" title="Outdent (Shift+Tab)">⇤</button>
-      <button type="button" class="fmt-btn" data-cmd="indent" title="Indent (Tab)">⇥</button>
-    </div>
-    <span class="fmt-sep"></span>
-    <div class="format-group">
-      <button type="button" class="fmt-btn" data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
-      <button type="button" class="fmt-btn" data-cmd="redo" title="Redo (Ctrl+Y)">↷</button>
-      <button type="button" class="fmt-btn" data-cmd="removeFormat" title="Clear formatting">⌫</button>
-    </div>
-    <span class="fmt-sep"></span>
-    <div class="format-group">
-      <select id="fontFamily" class="select-font" title="Font" aria-label="Font family">
-        <option value="">Font</option>
-        <option value="monospace">Monospace</option>
-        <option value="Georgia, serif">Serif</option>
-        <option value="'Segoe UI', system-ui, sans-serif">Sans</option>
-      </select>
-      <select id="fontSize" class="select-size" title="Text size" aria-label="Font size">
-        <option value="">Size</option>
-        <option value="2">Small</option>
-        <option value="3">Normal</option>
-        <option value="5">Large</option>
-        <option value="6">Huge</option>
-      </select>
-    </div>
-    <span class="flex-spacer"></span>
-    <label class="autosave-toggle" title="Encrypt & save automatically a few seconds after you stop typing">
-      <input type="checkbox" id="autosaveToggle" checked> Autosave
-    </label>
-  </div>
-
-  <!-- ======================= EDITOR AREA ======================= -->
-  <div class="editor-area">
-    <!-- Rich editor: formatting is applied here; content is sanitized before
-         rendering and before saving (pads are editable by anyone with the link) -->
-    <div id="padEditor" class="pad-editor" contenteditable="true" spellcheck="true"
-         data-placeholder="Write your text here… or open a shared pad link, e.g. #my-pad"></div>
-  </div>
-
-  <!-- ======================= STATUS BAR ======================= -->
-  <div class="status-bar">
-    <span id="statusBar">Ready — content is encrypted in your browser before it reaches the server.</span>
-    <span id="padStats" class="pad-stats"></span>
-  </div>
-</div>
-
-<!-- ======================= SETTINGS MODAL ======================= -->
-<div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-  <div class="modal-content">
-    <h3 id="settingsTitle">Admin & Passkey Configuration</h3>
-    <p class="modal-hint">
-      The admin token is needed only for <b>deleting pads</b> and listing stored pads.
-      Anyone with a pad link can read and edit it. Credentials are encrypted with a
-      key held by Windows Hello and stored only in this browser.
-    </p>
-    <input type="password" id="adminToken" placeholder="Admin token (choose a strong passphrase)" autocomplete="new-password">
-    <input type="text" id="workerUrl" placeholder="Worker URL (https://etherpad-worker.<you>.workers.dev)" autocomplete="off">
-    <div id="passkeyStatus" class="passkey-status"></div>
-    <button id="registerPasskeyBtn" class="btn-primary">Register Passkey & Save</button>
-    <button id="saveSettingsBtn">Save Plain (No Passkey)</button>
-    <button id="listPadsBtn">List Stored Pads (Admin)</button>
-    <div id="padsList" class="pads-list"></div>
-    <button id="forgetBtn" class="btn-danger">Forget Everything on This Device</button>
-  </div>
-</div>
-
-<script src="app.js"></script>
-</body>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="color-scheme" content="light dark">
+        <title>Quick pad</title>
+        <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23BD5A3A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z'/%3E%3C/svg%3E">
+        <script>
+            document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        </script>
+        <link rel="stylesheet" href="style.css">
+    </head>
+    <body data-admin="false" data-exists="false">
+        <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+            <symbol id="i-save" viewBox="0 0 24 24">
+                <path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v5h8V3M7 21v-7h10v7"/>
+            </symbol>
+            <symbol id="i-link" viewBox="0 0 24 24">
+                <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>
+            </symbol>
+            <symbol id="i-copy" viewBox="0 0 24 24">
+                <path d="M9 9h11v11H9zM5 15V4h11"/>
+            </symbol>
+            <symbol id="i-eye" viewBox="0 0 24 24">
+                <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/>
+                <circle cx="12" cy="12" r="3"/>
+            </symbol>
+            <symbol id="i-pencil" viewBox="0 0 24 24">
+                <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/>
+            </symbol>
+            <symbol id="i-trash" viewBox="0 0 24 24">
+                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>
+            </symbol>
+            <symbol id="i-plus" viewBox="0 0 24 24">
+                <path d="M12 5v14M5 12h14"/>
+            </symbol>
+            <symbol id="i-key" viewBox="0 0 24 24">
+                <circle cx="8" cy="15" r="4"/>
+                <path d="M11 12l9-9M16 7l3 3"/>
+            </symbol>
+            <symbol id="i-lock" viewBox="0 0 24 24">
+                <rect x="5" y="11" width="14" height="10" rx="2"/>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </symbol>
+            <symbol id="i-sliders" viewBox="0 0 24 24">
+                <path d="M4 7h10M18 7h2M4 17h2M10 17h10"/>
+                <circle cx="16" cy="7" r="2"/>
+                <circle cx="8" cy="17" r="2"/>
+            </symbol>
+            <symbol id="i-moon" viewBox="0 0 24 24">
+                <path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>
+            </symbol>
+            <symbol id="i-sun" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>
+            </symbol>
+            <symbol id="i-clock" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 7v5l3 2"/>
+            </symbol>
+            <symbol id="i-x" viewBox="0 0 24 24">
+                <path d="M6 6l12 12M18 6L6 18"/>
+            </symbol>
+            <symbol id="i-check" viewBox="0 0 24 24">
+                <path d="M5 12l5 5 9-10"/>
+            </symbol>
+            <symbol id="i-ul" viewBox="0 0 24 24">
+                <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>
+            </symbol>
+            <symbol id="i-ol" viewBox="0 0 24 24">
+                <path d="M10 6h10M10 12h10M10 18h10M4 4v4M4 13h2l-2 3h2"/>
+            </symbol>
+            <symbol id="i-undo" viewBox="0 0 24 24">
+                <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>
+            </symbol>
+            <symbol id="i-redo" viewBox="0 0 24 24">
+                <path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/>
+            </symbol>
+        </svg>
+        <div class="container">
+            <div id="writeBar" class="top-bar">
+                <input type="text" id="padName" class="input-pad-name" placeholder="Name your pad" aria-label="Pad name" autocomplete="off" spellcheck="false">
+                <label id="writeExpiryGroup" class="chip " data-tip="Pad lifetime after each save">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-clock"/>
+                    </svg>
+                    <input id="expiryDuration" type="number" min="1" max="365" value="1" size="3" aria-label="Expiry duration">
+                    <select id="expiryUnit" aria-label="Expiry unit">
+                        <option value="minutes">minutes</option>
+                        <option value="hours">hours</option>
+                        <option value="days" selected>days</option>
+                    </select>
+                </label>
+                <button id="saveBtn" class="btn p" data-tip="Save (Ctrl+S)" aria-label="Save (Ctrl+S)">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-save"/>
+                    </svg>
+                </button>
+                <span class="sep"></span>
+                <button id="passkeyUnlockBtn" class="btn " data-tip="Unlock admin (Windows Hello)" aria-label="Unlock admin (Windows Hello)" data-locked-only>
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-key"/>
+                    </svg>
+                </button>
+                <button id="lockBtn" class="btn " data-tip="Lock admin" aria-label="Lock admin" data-admin-only>
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-lock"/>
+                    </svg>
+                </button>
+                <button id="themeBtn" class="btn" data-tip="Toggle light / dark" aria-label="Toggle light or dark theme">
+                    <svg class="i if-light" aria-hidden="true">
+                        <use href="#i-moon"/>
+                    </svg>
+                    <svg class="i if-dark" aria-hidden="true">
+                        <use href="#i-sun"/>
+                    </svg>
+                </button>
+                <button id="settingsBtn" class="btn" data-tip="Settings" aria-label="Settings">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-sliders"/>
+                    </svg>
+                    <span class="dot gear-dot"></span>
+                </button>
+            </div>
+            <div id="readBar" class="read-mode-bar">
+                <div class="read-title-group">
+                    <span id="readTitle" class="read-title">Loading pad…</span>
+                    <span id="readExpiry" class="chip read-expiry"></span>
+                </div>
+                <div class="read-actions">
+                    <label id="readExpiryGroup" class="chip hidden" data-tip="Pad lifetime after each save">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-clock"/>
+                        </svg>
+                        <input id="readExpiryDuration" type="number" min="1" max="365" value="1" aria-label="Expiry duration">
+                        <select id="readExpiryUnit" aria-label="Expiry unit">
+                            <option value="minutes">minutes</option>
+                            <option value="hours">hours</option>
+                            <option value="days" selected>days</option>
+                        </select>
+                    </label>
+                    <button id="savePadBtn" class="btn p" data-tip="Save (Ctrl+S)" aria-label="Save (Ctrl+S)">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-save"/>
+                        </svg>
+                    </button>
+                    <button id="copyLinkBtn" class="btn " data-tip="Copy share link" aria-label="Copy share link">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-link"/>
+                        </svg>
+                    </button>
+                    <button id="copyBtn" class="btn " data-tip="Copy text" aria-label="Copy text">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-copy"/>
+                        </svg>
+                    </button>
+                    <button id="editToggleBtn" class="btn" data-tip="Edit" aria-label="Toggle edit mode" data-editing="true">
+                        <svg class="i if-pencil" aria-hidden="true">
+                            <use href="#i-pencil"/>
+                        </svg>
+                        <svg class="i if-eye" aria-hidden="true">
+                            <use href="#i-eye"/>
+                        </svg>
+                    </button>
+                    <button id="deletePadBtn" class="btn d" data-tip="Delete pad (admin)" aria-label="Delete pad (admin)">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-trash"/>
+                        </svg>
+                    </button>
+                    <button id="newPadBtn" class="btn " data-tip="New pad" aria-label="New pad">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-plus"/>
+                        </svg>
+                    </button>
+                    <span class="sep"></span>
+                    <button id="passkeyUnlockBtn2" class="btn " data-tip="Unlock admin (Windows Hello)" aria-label="Unlock admin (Windows Hello)" data-locked-only>
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-key"/>
+                        </svg>
+                    </button>
+                    <button id="lockBtn2" class="btn " data-tip="Lock admin" aria-label="Lock admin" data-admin-only>
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-lock"/>
+                        </svg>
+                    </button>
+                    <button id="themeBtn2" class="btn" data-tip="Toggle light / dark" aria-label="Toggle light or dark theme">
+                        <svg class="i if-light" aria-hidden="true">
+                            <use href="#i-moon"/>
+                        </svg>
+                        <svg class="i if-dark" aria-hidden="true">
+                            <use href="#i-sun"/>
+                        </svg>
+                    </button>
+                    <button id="settingsBtn2" class="btn" data-tip="Settings" aria-label="Settings">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-sliders"/>
+                        </svg>
+                        <span class="dot gear-dot"></span>
+                    </button>
+                </div>
+            </div>
+            <div id="formatBar" class="format-bar" role="toolbar" aria-label="Text formatting">
+                <button type="button" class="btn s fmt-btn" data-cmd="bold" data-tip="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)" style="font-weight:700">B</button>
+                <button type="button" class="btn s fmt-btn" data-cmd="italic" data-tip="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)" style="font-style:italic">I</button>
+                <button type="button" class="btn s fmt-btn" data-cmd="underline" data-tip="Underline (Ctrl+U)" aria-label="Underline (Ctrl+U)" style="text-decoration:underline">U</button>
+                <button type="button" class="btn s fmt-btn" data-cmd="strikeThrough" data-tip="Strikethrough" aria-label="Strikethrough" style="text-decoration:line-through">S</button>
+                <span class="sep"></span>
+                <button type="button" class="btn s fmt-btn" data-cmd="insertUnorderedList" data-tip="Bulleted list" aria-label="Bulleted list" style="">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-ul"/>
+                    </svg>
+                </button>
+                <button type="button" class="btn s fmt-btn" data-cmd="insertOrderedList" data-tip="Numbered list" aria-label="Numbered list" style="">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-ol"/>
+                    </svg>
+                </button>
+                <button type="button" class="btn s fmt-btn" data-cmd="undo" data-tip="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" style="">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-undo"/>
+                    </svg>
+                </button>
+                <button type="button" class="btn s fmt-btn" data-cmd="redo" data-tip="Redo (Ctrl+Y)" aria-label="Redo (Ctrl+Y)" style="">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-redo"/>
+                    </svg>
+                </button>
+                <span class="sep"></span>
+                <label class="chip">
+                    <select id="fontFamily" aria-label="Font family">
+                        <option value="">Font</option>
+                        <option value="monospace">Monospace</option>
+                        <option value="Georgia, serif">Serif</option>
+                        <option value="'Segoe UI', system-ui, sans-serif">Sans</option>
+                    </select>
+                </label>
+                <label class="chip">
+                    <select id="fontSize" aria-label="Font size">
+                        <option value="">Size</option>
+                        <option value="2">Small</option>
+                        <option value="3">Normal</option>
+                        <option value="5">Large</option>
+                        <option value="6">Huge</option>
+                    </select>
+                </label>
+                <span class="sp"></span>
+                <label class="autosave-toggle" x_data-tip="Encrypt and save a few seconds after you stop typing">
+                    <!-- data-tip attribtute disabled because it messes layout on hover. -->
+                    Autosave<input type="checkbox" id="autosaveToggle" checked>
+                </label>
+            </div> 
+            <div class="editor-area">
+                <div id="padEditor" class="pad-editor" contenteditable="true" spellcheck="true" data-placeholder="Write something, or open a shared pad link…"></div>
+            </div>
+            <div class="status-bar">
+                <span id="statusBar">Ready · encrypted in your browser before it leaves</span>
+                <span id="padStats"></span>
+            </div>
+        </div>
+        <div id="toast" class="toast" role="status"></div>
+        <dialog id="confirmDlg" class="dlg">
+            <p id="dlgMsg"></p>
+            <div class="dlg-actions">
+                <button id="dlgCancel" class="btn " data-tip="Cancel" aria-label="Cancel">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-x"/>
+                    </svg>
+                </button>
+                <button id="dlgOk" class="btn p" data-tip="Confirm" aria-label="Confirm">
+                    <svg class="i " aria-hidden="true">
+                        <use href="#i-check"/>
+                    </svg>
+                </button>
+            </div>
+        </dialog>
+        <div id="settingsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+            <div class="modal-content">
+                <div class="row">
+                    <h3 id="settingsTitle">Settings</h3>
+                    <span class="sp"></span>
+                    <button id="closeSettingsBtn" class="btn s" data-tip="Close" aria-label="Close">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-x"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="row status-card">
+                    <span id="adminDot" class="dot"></span>
+                    <div>
+                        <div id="adminTitle" class="card-title">Admin locked</div>
+                        <div id="adminSub" class="mu"></div>
+                    </div>
+                    <span class="sp"></span>
+                    <button id="adminToggleBtn" class="btn s" data-tip="Unlock" aria-label="Unlock admin">
+                        <svg class="i if-key" aria-hidden="true">
+                            <use href="#i-key"/>
+                        </svg>
+                        <svg class="i if-lock" aria-hidden="true">
+                            <use href="#i-lock"/>
+                        </svg>
+                    </button>
+                </div>
+                <div>
+                    <div class="lb">Connection</div>
+                    <div class="field">
+                        <input id="workerUrl" type="text" placeholder="https://your-worker.workers.dev" aria-label="Worker URL" autocomplete="off">
+                        <span id="healthDot" class="dot"></span>
+                        <span id="healthText" class="mu">—</span>
+                    </div>
+                </div>
+                <div>
+                    <div class="lb">Admin access</div>
+                    <div class="row">
+                        <div class="field grow">
+                            <input id="adminToken" type="password" placeholder="Admin token" aria-label="Admin token" autocomplete="new-password">
+                        </div>
+                        <button id="registerPasskeyBtn" class="btn " data-tip="Register passkey and save" aria-label="Register passkey and save">
+                            <svg class="i " aria-hidden="true">
+                                <use href="#i-key"/>
+                            </svg>
+                        </button>
+                        <button id="saveSettingsBtn" class="btn " data-tip="Save token without passkey" aria-label="Save token without passkey">
+                            <svg class="i " aria-hidden="true">
+                                <use href="#i-save"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <p class="mu" style="margin-top:8px">Only needed to delete pads and list them. Anyone with a pad link can read and edit it.</p>
+                </div>
+                <p id="passkeyStatus" class="mu" aria-live="polite"></p>
+                <div id="padsSection" hidden>
+                    <div class="lb">
+                        Stored pads · <span id="padsCount">0</span>
+                    </div>
+                    <div id="padsList" class="pads-list"></div>
+                </div>
+                <div id="forgetRow" class="row forget">
+                    <span class="mu grow">Forget passkey and settings on this device</span>
+                    <button id="forgetBtn" class="btn d" data-tip="Forget this device" aria-label="Forget this device">
+                        <svg class="i " aria-hidden="true">
+                            <use href="#i-trash"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <script src="app.js"></script>
+    </body>
 </html>
